@@ -13,8 +13,7 @@ galaxy_info:
         - noble
     - name: Fedora
       versions:
-        - "44"
-        - "43"
+        - all
   galaxy_tags:
     - besu
     - blockchain

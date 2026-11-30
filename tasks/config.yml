@@ -51,7 +51,7 @@
     - name: config | Set the JWT shared secret
       ansible.builtin.copy:
         dest: "{{ besu_engine_jwt_secret }}"
-        content: "{{ besu_engine_jwt_secret_content | default((('%#064x' % ((2 | pow(256) | int ) | random)) | split('x'))[1]) }}"
+        content: "{{ besu_engine_jwt_secret_content | default((('%#064x' % ((2 | pow(256) | int) | random)) | split('x'))[1]) }}"
         owner: "{{ besu_user }}"
         group: "{{ besu_group }}"
         mode: "0400"

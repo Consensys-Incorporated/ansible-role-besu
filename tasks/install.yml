@@ -62,13 +62,12 @@
     group: "{{ besu_group }}"
   become: true
 
-- name: install | Create directories
+- name: install | Create directories  # noqa: risky-file-permissions (keep existing modes)
   ansible.builtin.file:
     path: "{{ item }}"
     state: directory
     owner: "{{ besu_user }}"
     group: "{{ besu_group }}"
-    recurse: true
   loop:
     - "{{ besu_base_dir }}"
     - "{{ besu_install_dir }}"
@@ -78,11 +77,46 @@
     - "{{ besu_data_dir }}"
     - "{{ besu_log_dir }}"
   become: true
+  register: besu_dirs
 
-- name: install | Ownership init marker
-  ansible.builtin.stat:
-    path: "{{ besu_data_dir }}/.ownership_initialized"
-  register: ownership_marker
+# The besu user and group have fixed IDs (besu_uid, besu_gid), so these directories stay correctly owned. They are
+# only re-owned when a file isn't, e.g. a data volume restored from a snapshot taken before the IDs were fixed. A
+# recursive chown on every run walks the live database and fails when the client deletes a file mid-walk.
+- name: install | Find files not owned by the besu user
+  ansible.builtin.command:
+    argv:
+      - find
+      - "{{ item }}"
+      - (
+      - "!"
+      - -uid
+      - "{{ besu_uid }}"
+      - -o
+      - "!"
+      - -gid
+      - "{{ besu_gid }}"
+      - )
+      - -print
+      - -quit
+  loop: "{{ besu_dirs.results | map(attribute='item') | list }}"
+  register: besu_misowned
+  changed_when: false
+  # 1: a file was deleted while find was walking the directory
+  failed_when: besu_misowned.rc not in [0, 1]
+  become: true
+
+- name: install | Fix ownership of directories with files not owned by the besu user
+  ansible.builtin.file:
+    path: "{{ item.item }}"
+    state: directory
+    owner: "{{ besu_user }}"
+    group: "{{ besu_group }}"
+    recurse: true
+  loop: "{{ besu_misowned.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout | length > 0
+  become: true
 
 - name: install | Setup logrotate
   ansible.builtin.template:
@@ -90,27 +124,6 @@
     dest: "/etc/logrotate.d/besu"
     mode: "0644"
   become: true
-
-- name: install | Initialize ownership of data directory if not already done
-  when: not ownership_marker.stat.exists
-  block:
-    - name: install | One-time recursive ownership of data dir
-      ansible.builtin.file:
-        path: "{{ besu_data_dir }}"
-        state: directory
-        owner: "{{ besu_user }}"
-        group: "{{ besu_group }}"
-        recurse: true
-      become: true
-
-    - name: install | Record that ownership was initialized
-      ansible.builtin.copy:
-        dest: "{{ besu_data_dir }}/.ownership_initialized"
-        content: "initialized: {{ ansible_facts['date_time'].iso8601 }}"
-        owner: "{{ besu_user }}"
-        group: "{{ besu_group }}"
-        mode: "0644"
-      become: true
 
 - name: install | Extract Besu source to install directory
   ansible.builtin.unarchive:

@@ -9,10 +9,10 @@
   ansible.builtin.uri:
     url: http://ifconfig.me/ip
     method: GET
-    return_content: yes
+    return_content: true
     status_code: 200
   register: besu_public_ip_output
-  ignore_errors: True
+  ignore_errors: true
   when: besu_host_ip == "" and besu_host_ip_type == "public"
 
 - name: network | Use public IP
